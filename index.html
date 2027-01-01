@@ -453,8 +453,16 @@ addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(kHeld[k]!==undefined
 addEventListener('blur',()=>{for(const k in kHeld){lift(kHeld[k]);delete kHeld[k]}});
 
 // older Web MIDI implementations (such as some iOS apps) expose inputs() and outputs() as functions, not maps
-const portList=(acc,kind)=>{const v=acc&&acc[kind];if(!v)return[];if(typeof v==='function'){const r=v.call(acc);return r?[].concat(Array.isArray(r)?r:[...r]):[]}
- if(typeof v.values==='function')return[...v.values()];if(Array.isArray(v))return v;const r=[];if(typeof v.forEach==='function')v.forEach(x=>r.push(x));return r};
+function toArr(x){if(!x)return[];if(Array.isArray(x))return x;
+ if(typeof x.next==='function'){const r=[];for(let k=x.next();k&&!k.done;k=x.next())r.push(k.value);return r}
+ if(typeof Symbol!=='undefined'&&typeof x[Symbol.iterator]==='function')return Array.from(x);
+ if(typeof x.length==='number'){const r=[];for(let i=0;i<x.length;i++)r.push(x[i]);return r}
+ if(typeof x.forEach==='function'){const r=[];x.forEach(v=>r.push(v));return r}
+ return Object.keys(x).map(k=>x[k])}
+const portList=(acc,kind)=>{const v=acc&&acc[kind];if(!v)return[];
+ if(typeof v==='function')return toArr(v.call(acc));
+ if(typeof v.values==='function')return toArr(v.values());
+ return toArr(v)};
 const portId=p=>p.id||p.name;
 async function connect(){const dev=$('dev');
  if(!navigator.requestMIDIAccess){dev.textContent='This browser does not support Web MIDI. Use Chrome or Edge on a computer or Android, or an iPad browser that adds Web MIDI.';pillTxt('unsupported');return}
@@ -462,7 +470,7 @@ async function connect(){const dev=$('dev');
  try{const r=navigator.requestMIDIAccess({sysex:false});a=await r}
  catch(x){dev.textContent='The browser refused MIDI access ('+((x&&(x.name||x.message))||x)+'). Allow it if a prompt appears, or open this page in its own tab.';pillTxt('blocked');return}
  if(!a){dev.textContent='The browser returned no MIDI access object.';pillTxt('blocked');return}
- const wire=()=>{try{const ins=portList(a,'inputs');ins.forEach(i=>{i.onmidimessage=onMidi});
+ const wire=()=>{try{const ins=portList(a,'inputs');ins.forEach(i=>{i.onmidimessage=onMidi;if(i.onmidimessage!==onMidi&&i.addEventListener)i.addEventListener('midimessage',onMidi);if(typeof i.open==='function'){try{const p=i.open();if(p&&p.catch)p.catch(()=>{})}catch(e){}}});
    const outs=portList(a,'outputs');dev.textContent=(ins.length?'Connected: '+ins.map(i=>i.name).join(', '):'No keyboard found. Pair or plug one in.')+' ('+ins.length+' in, '+outs.length+' out)';
    midiAcc=a;fillOut();pillTxt(ins.length?ins[0].name+(ins.length>1?' +'+(ins.length-1):''):'no keyboard',ins.length>0)}
   catch(x){dev.textContent='MIDI access worked, but reading the port list failed: '+((x&&x.message)||x);pillTxt('error')}};
